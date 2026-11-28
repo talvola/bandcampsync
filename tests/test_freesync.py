@@ -1456,6 +1456,149 @@ def test_extract_missing_append_only_allows_a_pure_append(tmp_path):
     ]
 
 
+def _zip(path, names):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in names.items():
+            zf.writestr(name, data)
+    return path
+
+
+def test_extract_missing_append_only_follows_a_renumber(tmp_path):
+    """The real PRF November 2026 case: a track inserted at 06 pushed the closing track
+    from 05 to 07 and moved 06 to 05. Same artists and titles, new numbers."""
+    from bandcampsync.freedownload import extract_missing
+
+    p = "November 2026- Fugazi"
+    local = tmp_path / "album"
+    local.mkdir()
+    for name in [
+        f"Danylo Mnych - {p} - 01 I'm So Tired.flac",
+        f"Marc-O - {p} - 02 Burning.flac",
+        f"I Am Wilbraham - {p} - 06 Promises.flac",
+        f"Danylo Mnych - {p} - 05 Better Wings.flac",
+    ]:
+        (local / name).write_text("old")
+    (local / "cover.png").write_text("art")
+    archive = _zip(
+        tmp_path / "a.zip",
+        {
+            f"Danylo Mnych - {p} - 01 I'm So Tired.flac": "old",
+            f"Marc-O - {p} - 02 Burning.flac": "old",
+            f"I Am Wilbraham - {p} - 05 Promises.flac": "new",
+            f"hench - {p} - 06 long division.flac": "new",
+            f"Danylo Mnych - {p} - 07 Better Wings.flac": "new",
+            "cover.png": "art",
+        },
+    )
+
+    added = extract_missing(archive, local, max_additions=1, append_only=True)
+
+    assert added == [f"hench - {p} - 06 long division.flac"]
+    assert sorted(p.name for p in local.iterdir()) == sorted(
+        [
+            f"Danylo Mnych - {p} - 01 I'm So Tired.flac",
+            f"Marc-O - {p} - 02 Burning.flac",
+            f"I Am Wilbraham - {p} - 05 Promises.flac",
+            f"hench - {p} - 06 long division.flac",
+            f"Danylo Mnych - {p} - 07 Better Wings.flac",
+            "cover.png",
+        ]
+    )
+    # The renumbered copies come from the archive, so their tags carry the new numbers.
+    assert (local / f"Danylo Mnych - {p} - 07 Better Wings.flac").read_text() == "new"
+
+
+def test_extract_missing_follows_an_insert_at_the_top(tmp_path):
+    """Willowtip Sampler 2023: tracks inserted ahead of 01 renumber everything, which
+    used to trip the runaway guard ("would add 44 files but only 10 were expected")."""
+    from bandcampsync.freedownload import extract_missing
+
+    local = tmp_path / "album"
+    local.mkdir()
+    for i in range(1, 6):
+        (local / f"Band{i} - Sampler - {i:02d} Song{i}.flac").write_text("x")
+    archive = _zip(
+        tmp_path / "a.zip",
+        {
+            "New - Sampler - 01 Opener.flac": "n",
+            **{
+                f"Band{i} - Sampler - {i + 1:02d} Song{i}.flac": "x"
+                for i in range(1, 6)
+            },
+        },
+    )
+
+    added = extract_missing(archive, local, max_additions=1, append_only=True)
+
+    assert added == ["New - Sampler - 01 Opener.flac"]
+    assert sorted(p.name for p in local.iterdir()) == sorted(
+        ["New - Sampler - 01 Opener.flac"]
+        + [f"Band{i} - Sampler - {i + 1:02d} Song{i}.flac" for i in range(1, 6)]
+    )
+
+
+def test_extract_missing_append_only_still_refuses_a_removal_beside_a_renumber(
+    tmp_path,
+):
+    """Weedian's remove-plus-insert: one track renumbered, one gone. Nothing is touched."""
+    import pytest
+
+    from bandcampsync.freedownload import RepairRefused, extract_missing
+
+    local = tmp_path / "album"
+    local.mkdir()
+    (local / "A - Trip - 01 Stays.flac").write_text("a")
+    (local / "B - Trip - 02 Gone.flac").write_text("b")
+    archive = _zip(
+        tmp_path / "a.zip",
+        {"C - Trip - 01 Inserted.flac": "c", "A - Trip - 02 Stays.flac": "a"},
+    )
+
+    with pytest.raises(RepairRefused, match="removed or renamed"):
+        extract_missing(archive, local, append_only=True)
+    assert sorted(p.name for p in local.iterdir()) == [
+        "A - Trip - 01 Stays.flac",
+        "B - Trip - 02 Gone.flac",
+    ]
+
+
+def test_extract_missing_does_not_guess_between_two_same_titled_tracks(tmp_path):
+    """Two takes of one title: which local file became which number is unknowable."""
+    import pytest
+
+    from bandcampsync.freedownload import RepairRefused, extract_missing
+
+    local = tmp_path / "album"
+    local.mkdir()
+    (local / "A - Comp - 01 Song.flac").write_text("1")
+    (local / "A - Comp - 02 Song.flac").write_text("2")
+    archive = _zip(
+        tmp_path / "a.zip",
+        {
+            "N - Comp - 01 New.flac": "n",
+            "A - Comp - 02 Song.flac": "2",
+            "A - Comp - 03 Song.flac": "1",
+        },
+    )
+
+    with pytest.raises(RepairRefused):
+        extract_missing(archive, local, append_only=True)
+    assert len(list(local.iterdir())) == 2
+
+
+def test_strip_track_number_keeps_years_in_the_album_title():
+    from bandcampsync.freedownload import _strip_track_number
+
+    assert (
+        _strip_track_number("Unwoman - 2026 Subscriber-Only Originals - 03 Song.flac")
+        == "Unwoman - 2026 Subscriber-Only Originals - Song.flac"
+    )
+    assert _strip_track_number("07 Better Wings.flac") == "Better Wings.flac"
+    assert _strip_track_number("cover.png") == "cover.png"
+
+
 def test_auto_repair_requires_watch_growth():
     import pytest
 

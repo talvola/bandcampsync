@@ -348,8 +348,12 @@ post-punk/goth list gave 1 usable label, because commercial vinyl labels sell th
   **`auto_repair: true` (requires `watch_growth`, PRF only since 2026-11-03)** makes the sweep
   do the top-up itself. The scan queues `REPAIRING` items in `state.repairs`, and
   `--pending-only` drains them after new releases, sharing the same `--max-gb`. It runs
-  `extract_missing(append_only=True)`: files are only added, never overwritten or deleted.
-  If any local track is missing from the archive, or the add-count guard trips, it raises
+  `extract_missing(append_only=True)`: nothing is overwritten, and the only deletion is a
+  **renumbered** track (same artist + title, unique on both sides, new number), whose old
+  file is removed once the archive's copy under the new name has been written. Erik's call
+  (2026-11-28): renumbers are fine unattended, Plex follows the new tags; only *removed* or
+  retitled tracks need a human. If any local track is still unaccounted for after
+  renumber-matching, or the add-count guard trips, it raises
   `RepairRefused`, writes nothing and HOLDS the album (`state.repair_held`, status `HELD`).
   A held album is not retried until the label's track count changes, because each retry
   costs a whole archive. A repair that leaves the album short is held as well (Trip to
@@ -364,14 +368,16 @@ post-punk/goth list gave 1 usable label, because commercial vinyl labels sell th
   `held`/`failed` events show there for 26 h. Downloads and top-ups get their own
   section. `sweep.log` also prints `REPAIRING=`/`GROWN=`/`held=`, plus one `ATTENTION:`
   line per GROWN album.
-  **`--repair` only works when the label APPENDED tracks.** Filenames embed the track
-  number (`<Artist> - <Album> - NN <Track>.flac`), so tracks *inserted* at the top renumber
-  everything and no local name matches the archive; `extract_missing` then refuses with
-  "would add 44 files but only 10 were expected", which is the guard working, not a bug — it
-  is what stops a directory being duplicated. Nothing is modified, but the ~3 GB archive has
-  already been fetched by then. The only fix is quarantine to `T:\_superseded\<date>\` and a
-  clean re-fetch (Willowtip Sampler 2023, 2026-08-09: 39 local vs 44 remote, 0 filenames in
-  common because 5 tracks went in ahead of the old track 01).
+  **Inserts and re-sequencing repair too, since 2026-11-28.** Filenames embed the track
+  number (`<Artist> - <Album> - NN <Track>.flac`), so an insert renames every later file.
+  `_match_renumbered` pairs each such file with the archive entry that differs only by
+  number and swaps it in; renumbered files don't count toward the add-count guard. Before
+  this, Willowtip Sampler 2023 (5 inserted ahead of 01) died on "would add 44 files but only
+  10 were expected", and PRF's `November 2026: Fugazi` was held three times in a month
+  because the label keeps one closing track last (02 → 05 → 07). **Still refused:** a
+  local track with no number-insensitive match (removed or retitled, the Weedian
+  remove-plus-insert case) and two tracks sharing an artist+title — those still need
+  quarantine to `T:\_superseded\<date>\` and a clean re-fetch.
   **Before quarantining for a re-fetch, list tracks present LOCALLY but absent REMOTELY** — the
   re-fetch drops them. 2 of the 6 Weedian albums re-fetched 2026-09-06 were remove-plus-insert,
   not pure inserts (`Trip to Ohio`/`Grael - Fur`, `Trip to South Carolina`/`Waft - Fangs Of
