@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from curl_cffi import requests
 
+from .challenge import raise_if_challenged
 from .logger import get_logger
 
 log = get_logger("labels")
@@ -164,6 +165,7 @@ class BandcampAPI:
             )
             time.sleep(wait)
 
+        raise_if_challenged(response.text, url)
         if response.status_code != 200:
             raise LabelError(
                 f"Failed to make HTTP request to {url}: "

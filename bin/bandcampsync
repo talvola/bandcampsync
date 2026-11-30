@@ -4,13 +4,14 @@
 import sys
 import argparse
 from pathlib import Path
+from bandcampsync.challenge import ClientChallenge, EXIT_BLOCKED
 from bandcampsync import version, logger, do_sync, generate_report
 
 
 log = logger.get_logger('run')
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(
         prog='bandcampsync',
         description='Syncs media purcahsed on bandcamp.com with a local directory',
@@ -126,3 +127,11 @@ if __name__ == '__main__':
         dir_format,
     )
     log.info(f'Done')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except ClientChallenge as e:
+        log.error(f'BLOCKED: {e}')
+        sys.exit(EXIT_BLOCKED)

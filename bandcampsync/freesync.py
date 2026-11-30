@@ -22,6 +22,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .challenge import ClientChallenge
 from .labelconfig import MAX_PRICE, matches, prefilter
 from .labels import (
     BandcampAPI,
@@ -877,6 +878,14 @@ def scan_all(config, state, full_scan=False, only_labels=None):
                 api, spec, state, config.media_dir, full_scan
             )
             all_meta[spec.name] = meta
+        except ClientChallenge:
+            # Site-wide, so every remaining label would fail too. Raised rather than
+            # returned so the CLI exits nonzero and the sweep writes no success stamp:
+            # on 2026-11-30 a scan with 158 of 455 labels blocked counted as a success.
+            log.error(f'Aborting scan at "{spec.name}": blocked by bandcamp.com')
+            state.save()
+            state.write_status()
+            raise
         except RateLimited as e:
             # Persist whatever was classified before giving up, so a re-run resumes
             # cheaply rather than re-fetching everything.
@@ -1147,6 +1156,11 @@ def drain_repairs(config, state, get_gmail_reader, temp_dir=None, budget=None, s
                 append_only=True,
                 stats=stats,
             )
+        except ClientChallenge:
+            # Says nothing about this album, so no strike towards holding it.
+            state.save()
+            state.write_status()
+            raise
         except RepairRefused as e:
             log.warning(f'Auto-repair of "{album.title}" refused: {e}')
             spent += stats.get("bytes") or 0
@@ -1403,6 +1417,12 @@ def do_free_sync(
                 temp_dir,
                 stats=stats,
             )
+        except ClientChallenge:
+            # Says nothing about this album, so no strike: three would move it to
+            # state.skipped for good.
+            state.save()
+            state.write_status()
+            raise
         except Exception as e:
             # Deliberately broad. A transient network fault - curl_cffi raises its own
             # RequestException, which is not a ValueError - would otherwise abort a

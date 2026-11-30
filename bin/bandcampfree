@@ -4,6 +4,7 @@
 import sys
 import argparse
 from pathlib import Path
+from bandcampsync.challenge import ClientChallenge, EXIT_BLOCKED
 from bandcampsync import version, logger
 from bandcampsync.labelconfig import load_config
 from bandcampsync.freesync import generate_free_report, do_free_sync
@@ -12,7 +13,7 @@ from bandcampsync.freesync import generate_free_report, do_free_sync
 log = logger.get_logger('runfree')
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(
         prog='bandcampfree',
         description='Watches record label bandcamp.com pages for free and pay-what-you-want albums',
@@ -174,3 +175,11 @@ if __name__ == '__main__':
         pending_only=args.pending_only,
     )
     log.info('Done')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except ClientChallenge as e:
+        log.error(f'BLOCKED: {e}')
+        sys.exit(EXIT_BLOCKED)
