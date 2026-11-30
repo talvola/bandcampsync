@@ -16,6 +16,7 @@ Flow, verified against Future Avenue:
 
 import json
 import os
+import re
 import shutil
 import time
 import tempfile
@@ -248,7 +249,9 @@ def _target_path(media_dir, label_name, album, content_filename, root_level=Fals
     # Label grouping dir uses the narrower cleaner, matched by LabelIndex. The album
     # directory below still uses clean_path_component, which LocalMedia._normalize_for_match
     # compares leniently.
-    label_dir = media_dir if root_level else media_dir / clean_label_dir_name(label_name)
+    label_dir = (
+        media_dir if root_level else media_dir / clean_label_dir_name(label_name)
+    )
     if getattr(album, "item_type", "a") in ("t", "track"):
         return label_dir / clean(f"{album.artist} - {album.title}")
     if content_filename:
@@ -312,6 +315,41 @@ def _track_keys(names):
     }
 
 
+# The track number Bandcamp embeds in a filename: "<Artist> - <Album> - 05 <Title>.flac".
+# The greedy lead group finds the LAST " - NN " token, so a number earlier in the album
+# title is left alone; the 1-3 digit limit keeps years ("- 2026 Originals") out of it.
+_TRACK_NUMBER_RE = re.compile(r"^(.* - |)\d{1,3} (.+)$")
+
+
+def _strip_track_number(key):
+    """A track's comparison key with its track number removed, for spotting renumbers."""
+    m = _TRACK_NUMBER_RE.match(key)
+    return f"{m.group(1)}{m.group(2)}" if m else key
+
+
+def _match_renumbered(orphans, candidates):
+    """Pair local orphan tracks with archive entries that differ only by track number.
+
+    orphans and candidates both map comparison key -> filename. A pair is accepted only
+    when the number-less key is unique on BOTH sides, so two takes of one title (or a
+    label listing the same track twice) never guess. Returns {local name: archive name}.
+    """
+
+    def by_bare(mapping):
+        groups = {}
+        for key, name in mapping.items():
+            groups.setdefault(_strip_track_number(key), []).append(name)
+        return groups
+
+    local_groups = by_bare(orphans)
+    entry_groups = by_bare(candidates)
+    return {
+        names[0]: entry_groups[bare][0]
+        for bare, names in local_groups.items()
+        if len(names) == 1 and len(entry_groups.get(bare, ())) == 1
+    }
+
+
 class RepairRefused(AcquireError):
     """A repair that would do more than append tracks. Nothing was written."""
 
@@ -324,18 +362,28 @@ def extract_missing(zip_path, local_path, max_additions=None, append_only=False)
     compilation (has_digital_download is false on them), so the whole archive must be
     fetched even to recover one file - but there is no reason to rewrite the rest.
 
-    Never deletes, and never overwrites: a missing-by-key entry whose filename already
-    exists locally is skipped rather than written over.
+    Never overwrites: a missing-by-key entry whose filename already exists locally is
+    skipped rather than written over.
+
+    Renumbered tracks are replaced. When a label inserts or re-sequences tracks, every
+    later filename changes number (PRF keeps one closing track last, so each addition
+    moves it: 02 -> 05 -> 07). A local track whose artist and title match exactly one
+    archive entry, differing only by number, is written under the archive's name and the
+    old file is deleted afterwards - the one deletion this function makes, and only once
+    its replacement is on disk. Plex re-reads the tags and follows the new numbering.
+    Renumbered entries do not count toward max_additions.
 
     max_additions guards against a silent duplicate explosion: if far more files look
     missing than expected, the naming has drifted in a way this cannot reconcile and it
     is safer to stop than to double the directory.
 
     append_only is the unattended (auto_repair) mode: it additionally refuses when any
-    local audio file is absent from the archive. That is a label that removed, renamed or
-    re-sequenced tracks rather than adding them, and adding alongside would leave two
-    files per track number - a judgement call for a human (see `--repair`), not a sweep.
-    Both refusals raise RepairRefused before anything is written.
+    local audio file is absent from the archive even allowing for renumbering. That is a
+    label that removed or retitled tracks rather than adding them - a judgement call for
+    a human (see `--repair`), not a sweep. Both refusals raise RepairRefused before
+    anything is written.
+
+    Returns the names of genuinely new tracks; renumbered ones are logged, not returned.
     """
     local_path = Path(local_path)
     existing_names = [p.name for p in local_path.iterdir() if p.is_file()]
@@ -348,32 +396,39 @@ def extract_missing(zip_path, local_path, max_additions=None, append_only=False)
         entry_keys = _track_keys(entry_names)
         missing = {k: n for k, n in entry_keys.items() if k not in local_keys}
 
-        if append_only:
-            entry_name_set = set(entry_names)
-            orphans = sorted(
-                name
-                for key, name in local_map.items()
-                if Path(name).suffix.lower() in AUDIO_SUFFIXES
-                and key not in entry_keys
-                and name not in entry_name_set
-            )
-            if orphans:
-                raise RepairRefused(
-                    f"{len(orphans)} local track(s) are not in the current archive "
-                    f"(removed, renamed or renumbered by the label), e.g. "
-                    f"{orphans[0]!r}. Not an append; left untouched for a manual "
-                    f"--repair."
-                )
+        entry_name_set = set(entry_names)
+        orphans = {
+            key: name
+            for key, name in local_map.items()
+            if Path(name).suffix.lower() in AUDIO_SUFFIXES
+            and key not in entry_keys
+            and name not in entry_name_set
+        }
+        audio_missing = {
+            k: n for k, n in missing.items() if Path(n).suffix.lower() in AUDIO_SUFFIXES
+        }
+        renumbered = _match_renumbered(orphans, audio_missing)
+        unexplained = sorted(set(orphans.values()) - set(renumbered))
 
-        if max_additions is not None and len(missing) > max_additions:
+        if append_only and unexplained:
             raise RepairRefused(
-                f"Repair would add {len(missing)} files but only {max_additions} were "
+                f"{len(unexplained)} local track(s) are not in the current archive "
+                f"(removed or renamed by the label), e.g. {unexplained[0]!r}. Not an "
+                f"append; left untouched for a manual --repair."
+            )
+
+        replacements = set(renumbered.values())
+        new_count = sum(1 for n in missing.values() if n not in replacements)
+        if max_additions is not None and new_count > max_additions:
+            raise RepairRefused(
+                f"Repair would add {new_count} files but only {max_additions} were "
                 f"expected to be missing. The local filenames probably no longer match "
                 f"the archive (the label may have renamed the album). Refusing to "
                 f"duplicate the directory; inspect it manually."
             )
 
         added = []
+        written = set()
         by_name = {Path(i.filename).name: i for i in entries}
         for _key, name in sorted(missing.items()):
             target = local_path / name
@@ -383,11 +438,21 @@ def extract_missing(zip_path, local_path, max_additions=None, append_only=False)
             info = by_name[name]
             with zf.open(info) as src, open(target, "xb") as dst:
                 shutil.copyfileobj(src, dst)
-            added.append(name)
+            written.add(name)
+            if name not in replacements:
+                added.append(name)
+
+    # Only after every write has landed: an interrupted run leaves a duplicate, never a gap.
+    moved = 0
+    for old, new in sorted(renumbered.items()):
+        if new in written:
+            (local_path / old).unlink()
+            log.info(f"Repair: renumbered {old!r} -> {new!r}")
+            moved += 1
 
     log.info(
-        f"Repair: added {len(added)} file(s), left "
-        f"{len(existing_names)} existing file(s) alone"
+        f"Repair: added {len(added)} file(s), renumbered {moved}, left "
+        f"{len(existing_names) - moved} existing file(s) alone"
     )
     return added
 
