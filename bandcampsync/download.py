@@ -5,6 +5,7 @@ from urllib.parse import unquote
 from zipfile import ZipFile
 from bs4 import BeautifulSoup
 from curl_cffi import requests
+from .challenge import raise_if_challenged
 from .logger import get_logger
 
 
@@ -130,6 +131,7 @@ def download_file(
         major_content_type = content_type_parts[0].strip()
         if major_content_type == disallow_content_type:
             html_body = _read_html_body(r)
+            raise_if_challenged(html_body, mask_sig(url))
             if _is_expired_download_page(html_body):
                 raise DownloadExpired(
                     "Download expired and requires email confirmation on Bandcamp"

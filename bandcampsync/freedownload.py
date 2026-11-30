@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from curl_cffi import requests
 
 from .bandcamp import Bandcamp, BandcampError, BandcampItem
+from .challenge import raise_if_challenged
 from .download import download_file, is_zip_file, move_file, unzip_file
 from .logger import get_logger
 from .media import clean_label_dir_name, clean_path_component, parse_zip_filename
@@ -110,6 +111,7 @@ def request_download(label_url, album, email, country, postcode):
         )
     except Exception as e:
         raise AcquireError(f"Failed to POST to {endpoint}: {e}") from e
+    raise_if_challenged(response.text, endpoint)
     if response.status_code != 200:
         raise AcquireError(
             f"Unexpected status code from {endpoint}: {response.status_code}"

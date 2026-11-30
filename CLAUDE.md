@@ -185,6 +185,14 @@ arguments and argparse dies with `unrecognized arguments: (FLAC)`. The script's 
 handles it; the free sweep never hit this because none of its paths contain spaces.
 Stale cookies are the expected failure mode — the script greps the tail for
 `cookies|identity|authenticat` and says so in the log.
+**A missing `HomepageApp` div is not necessarily cookies.** Bandcamp's CDN can answer every
+endpoint (homepage, label pages, mobile API, `/email_download`) with a "Client Challenge" bot
+check at **HTTP 200**, and it comes and goes (2026-11-30). `challenge.py` detects it and raises
+`ClientChallenge`, which is deliberately NOT a `ValueError` so no per-item handler can swallow
+it: the run stops, no strike is counted, and both CLIs exit **75**, logged as `BLOCKED` by the
+scheduled scripts. Never re-export cookies on a BLOCKED day. Task Scheduler shows 1, not 75
+(`pwsh -Command` flattens it). In a broad `except Exception` around a download, re-raise it first;
+`bandcampblog` does not, and lists blocked items as errors instead (it has no strikes to lose).
 
 ## Running Away From Home (SSHFS mount as `L:`)
 

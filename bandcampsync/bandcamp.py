@@ -7,6 +7,7 @@ from html import unescape as html_unescape
 from urllib.parse import urlsplit, urlunsplit
 from bs4 import BeautifulSoup
 from curl_cffi import requests
+from .challenge import raise_if_challenged
 from .download import mask_sig
 from .logger import get_logger
 
@@ -155,6 +156,7 @@ class Bandcamp:
             raise BandcampError(
                 f"Failed to make HTTP request to {mask_sig(url)}: {e}"
             ) from e
+        raise_if_challenged(response.text, mask_sig(url))
         if response.status_code != 200:
             raise BandcampError(
                 f"Failed to make HTTP request to {mask_sig(url)}: "
