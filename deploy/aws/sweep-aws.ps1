@@ -36,7 +36,7 @@ param(
     [int]$RunTimeoutMinutes = 240,
     [string]$Root = 'N:\bandcampfree',
     [string]$MediaDir = 'N:\Bandcamp (FLAC)',
-    # Account-specific values live OUTSIDE this public repo, in $Rootws-sweep.json:
+    # Account-specific values live OUTSIDE this public repo, in $Root\aws-sweep.json:
     #   {"profile": "...", "region": "...", "instance_id": "i-...", "bucket": "..."}
     # Any of them can be overridden here, e.g. -AwsProfile personal for an SSO test run.
     [string]$AwsProfile = '',
@@ -47,7 +47,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$settingsFile = "$Rootws-sweep.json"
+$settingsFile = "$Root\aws-sweep.json"
 if (Test-Path -LiteralPath $settingsFile -ErrorAction SilentlyContinue) {
     $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
     if (-not $AwsProfile) { $AwsProfile = $settings.profile }
