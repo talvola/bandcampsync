@@ -425,6 +425,17 @@ range.** Measured: 9 items/50 min and 8/53 min one evening, 12 items/18 min the 
 same machine. `[needs email]` is no longer the driver (Gmail resolves in <1 min now); GB and
 track count predict nothing (a 6-track album was 1.15 GB, a 20-track comp 0.46 GB).
 
+**The sweep runs on AWS since 2026-12-04** (`deploy/aws/`, see its README). Bandcamp's bot check
+blocked the home IP most mornings from 2026-11-30 while AWS addresses got through; the sweep
+never logs in, so it moved and the cookie-based collection sync stayed home. `sweep-aws.ps1`
+connects OUT only (S3, EC2 start/stop, SSM) - Erik ruled out anything connecting into the home
+network, so no SSHFS from AWS. AWS gets no media tree, only a manifest of the label
+directories (`bandcampsync/skeleton.py`), rebuilt there with zero-byte placeholder tracks:
+every bandcampfree decision, auto-repair included, reads names, never contents. Same stamp,
+`sweep.log` (lines tagged `[aws]`) and report files as below; `weekly-report.ps1` remains the
+local fallback. Account ids live in `N:\bandcampfree\aws-sweep.json`, never in this public
+repo. **Never run bandcampfree locally during an AWS run** - the pull replaces `state.json`.
+
 **Recurring sweep (set up 2026-07-28, made self-downloading 2026-08-07).** Scheduled task
 **"BandcampFree Weekly Sweep"** runs `N:\bandcampfree\weekly-report.ps1` daily at 06:00, then
 drains the queue it just filled with `--pending-only --max-gb 15`.
