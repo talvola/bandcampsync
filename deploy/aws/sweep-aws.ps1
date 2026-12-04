@@ -190,8 +190,12 @@ function Publish-Run {
         } else {
             Write-Log ("scan done {0}: WANTED={1} ({2} need email), REPAIRING={3}, GROWN={4}, held={5}, errors={6}, {7} labels -> {8}" -f `
                 $where, $wanted, $emails, $repairing, $grown, $held, $errors, $labels, $reportPath)
-            $body | Select-String -Pattern '^\s*GROWN ' | ForEach-Object {
-                Write-Log ("  ATTENTION: " + $_.Line.Trim() + " - needs a manual --repair")
+            # Case-sensitive: Select-String ignores case by default, and the totals line
+            # "  grown   0" then produced an ATTENTION line for nothing (first AWS run).
+            if ($grown -gt 0) {
+                $body | Select-String -CaseSensitive -Pattern '^\s*GROWN ' | ForEach-Object {
+                    Write-Log ("  ATTENTION: " + $_.Line.Trim() + " - needs a manual --repair")
+                }
             }
         }
     }
