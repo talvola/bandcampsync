@@ -162,10 +162,23 @@ def collect_changes(manifest, root, stage):
     space. Returns {"files": [...], "deleted": [...]} with POSIX relative paths, the files
     under their Windows-safe names.
     """
-    root, stage = Path(root), Path(stage)
     known = _known_files(manifest)
-    files = []
     seen = set()
+    files = stage_new_files(root, stage, known, seen)
+    deleted = sorted(rel for rel in known if rel not in seen)
+    return {"files": files, "deleted": deleted}
+
+
+def stage_new_files(root, stage, known, seen=None):
+    """Hard-link every file under root that build() did not make into stage/.
+
+    known maps each skeleton file to its expected text, or None for a zero-byte
+    placeholder. Returns the staged POSIX paths (Windows-safe), sorted; fills seen with
+    every relative path found, when given. Shared with collskeleton.
+    """
+    root, stage = Path(root), Path(stage)
+    seen = set() if seen is None else seen
+    files = []
     for dirpath, _dirnames, filenames in os.walk(root):
         for fname in filenames:
             path = Path(dirpath) / fname
@@ -186,8 +199,7 @@ def collect_changes(manifest, root, stage):
             except OSError:
                 shutil.copy2(path, target)
             files.append(safe)
-    deleted = sorted(rel for rel in known if rel not in seen)
-    return {"files": sorted(files), "deleted": deleted}
+    return sorted(files)
 
 
 def main(argv=None):
