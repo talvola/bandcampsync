@@ -353,7 +353,7 @@ post-punk/goth list gave 1 usable label, because commercial vinyl labels sell th
   already-downloaded releases for tracks the label added later and reports them as `GROWN`
   with a `--repair ITEM_ID` line. On its own it never queues: a repair re-fetches the whole
   archive, so it stays manual.
-  **`auto_repair: true` (requires `watch_growth`, PRF only since 2026-11-03)** makes the sweep
+  **`auto_repair: true` (requires `watch_growth`, PRF since 2026-11-03, Weedian since 2026-12-06)** makes the sweep
   do the top-up itself. The scan queues `REPAIRING` items in `state.repairs`, and
   `--pending-only` drains them after new releases, sharing the same `--max-gb`. It runs
   `extract_missing(append_only=True)`: nothing is overwritten, and the only deletion is a
@@ -409,7 +409,8 @@ post-punk/goth list gave 1 usable label, because commercial vinyl labels sell th
   accept a standing `GROWN` line instead.
   **Which labels need it:** primarily *digital* labels grow comps indefinitely; those also
   pressing CD/LP/cassette rarely do. Weedian (added 2026-09-07 after 37 of its 99 releases had
-  drifted, ~100 tracks) and PRF are the only two.
+  drifted, ~100 tracks) and PRF are the only two. Both auto-repair since 2026-12-06: a manual
+  `--repair` from home is impossible while the home IP is bot-checked.
   **Multi-album repair batches must be idempotent** —
   `N:\bandcampfree\weedian-repair-stragglers.ps1` is the reusable shape: skips any album already
   at its target FLAC count, `-WhatIfOnly` previews. `repair_album` writes nothing until the whole
@@ -435,6 +436,14 @@ every bandcampfree decision, auto-repair included, reads names, never contents. 
 `sweep.log` (lines tagged `[aws]`) and report files as below; `weekly-report.ps1` remains the
 local fallback. Account ids live in `N:\bandcampfree\aws-sweep.json`, never in this public
 repo. **Never run bandcampfree locally during an AWS run** - the pull replaces `state.json`.
+**The collection sync followed on 2026-12-06** (`deploy/aws/sync-aws.ps1`, manifest from
+`bandcampsync/collskeleton.py`): six blocked mornings in seven and a home address that never
+changes. It logs in, so Erik accepted the cookies being used from a changing AWS address. One
+task, **"Bandcamp AWS Nightly"** at 05:30, runs `nightly-aws.ps1` = sync then sweep, in
+sequence because they share the instance and its lock. Same `logs\sync.log` lines (tagged
+`[aws]`) and stamp as `weekly-sync.ps1`, which stays the local fallback with its task
+disabled. The pull never overwrites a file on N:, and only the ids the run added are merged
+into `.bandcamp-ignore`. Stale cookies are still re-exported to the same file at home.
 
 **Recurring sweep (set up 2026-07-28, made self-downloading 2026-08-07).** Scheduled task
 **"BandcampFree Weekly Sweep"** runs `N:\bandcampfree\weekly-report.ps1` daily at 06:00, then
