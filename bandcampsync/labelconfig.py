@@ -55,6 +55,11 @@ VALID_RULES = {
     "min_track_artists",
     "title_separator",
     "title_regex",
+    # The album credit, searched like title_regex. For a label whose compilations go out
+    # under several credits at once: Angel Lobotomy Records uses its own name (in two
+    # spellings), "Various Artists" and "Label Compilation", with no per-track artists, so
+    # neither various_artists nor min_track_artists can see them. Prefilters.
+    "artist_regex",
     "min_tracks",
     "max_tracks",
     # Not a selection rule - it never decides whether an album is wanted. It tells the
@@ -129,13 +134,14 @@ def _validate_match(rules, label_name):
             f'Label "{label_name}" has unknown match rules: {sorted(unknown)}. '
             f"Valid rules are: {sorted(VALID_RULES)}"
         )
-    if "title_regex" in rules:
-        try:
-            re.compile(rules["title_regex"])
-        except re.error as e:
-            raise ConfigError(
-                f'Label "{label_name}" has an invalid title_regex: {e}'
-            ) from e
+    for key in ("title_regex", "artist_regex"):
+        if key in rules:
+            try:
+                re.compile(rules[key])
+            except re.error as e:
+                raise ConfigError(
+                    f'Label "{label_name}" has an invalid {key}: {e}'
+                ) from e
     if rules.get("auto_repair") and not rules.get("watch_growth"):
         raise ConfigError(
             f'Label "{label_name}" sets auto_repair without watch_growth; growth is '
@@ -225,6 +231,10 @@ def prefilter(entry, rules):
     pattern = rules.get("title_regex")
     if pattern and not re.search(pattern, entry.title):
         return False, f"title does not match {pattern!r}"
+    pattern = rules.get("artist_regex")
+    # Like various_artists, an empty credit falls through to the full check.
+    if pattern and entry.artist and not re.search(pattern, entry.artist):
+        return False, f"artist {entry.artist!r} does not match {pattern!r}"
     return True, "passed prefilter"
 
 
@@ -276,6 +286,12 @@ def matches(album, rules):
         if not re.search(pattern, album.title):
             return False, f"title does not match {pattern!r}"
         reasons.append(f"title matches {pattern!r}")
+
+    pattern = rules.get("artist_regex")
+    if pattern:
+        if not re.search(pattern, album.artist or ""):
+            return False, f"artist {album.artist!r} does not match {pattern!r}"
+        reasons.append(f"artist matches {pattern!r}")
 
     min_tracks = rules.get("min_tracks")
     if min_tracks is not None and album.num_tracks < int(min_tracks):

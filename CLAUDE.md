@@ -347,6 +347,14 @@ post-punk/goth list gave 1 usable label, because commercial vinyl labels sell th
   artist-count rules fail): samplers, tributes, "compilation". Also prefilters.
   **Anchor short generic alternatives** — a bare `dark` matched a solo EP "N3.0_Dark"; use `dark4`.
   In YAML, single-quote regexes containing backslashes: `'(?i)e\.b\.m\.'` (double quotes reject `\.`).
+- `artist_regex: '(?i)^(...)$'` — searched against the **album credit**; prefilters. For a
+  label whose comps go out under several credits with no per-track artists and no common
+  title (added 2026-12-10 for Angel Lobotomy Records: its own name in two spellings,
+  `Various Artists`, and `Label Compilation`, which made `various_artists: true` miss 4 of
+  26 comps silently). Also how to follow one artist on a label page (DJ Cracker Jacks).
+  **`(?i)` does not fold Unicode small capitals**: `ᴅᴊ ᴄʀᴀᴄᴋᴇʀ ᴊᴀᴄᴋꜱ` is not
+  `DJ Cracker Jacks` to `re`, so list both spellings. Anchor it, or a credit like
+  `Angel Lobotomy Records & Friends` slips in.
 - empty `{}` — every release is a comp, or comps are label-credited (distinct=1) and can't
   be told apart by rule.
 - `watch_growth: true` — **not a selection rule**; it never decides what is wanted. Re-checks

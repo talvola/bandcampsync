@@ -320,3 +320,46 @@ labels:
     )
     config = load_config(path)
     assert config.labels[0].since.year == 2024
+
+
+# --- artist_regex: Angel Lobotomy shape, comps under several credits, no track artists ---
+
+ANGEL = (
+    r"(?i)^(angel lobot\w* records|various artists|label compilation"
+    r"|dj cracker jacks.*|ᴅᴊ ᴄʀᴀᴄᴋᴇʀ ᴊᴀᴄᴋꜱ)$"
+)
+
+
+def test_artist_regex_matches_every_credit_the_label_uses():
+    for credit in (
+        "Angel Lobotmy Records",
+        "Angel Lobotomy Records",
+        "Various Artists",
+        "Label Compilation",
+        "DJ Cracker Jacks",
+        "DJ Cracker Jacks & Fiends",
+        "ᴅᴊ ᴄʀᴀᴄᴋᴇʀ ᴊᴀᴄᴋꜱ",
+    ):
+        ok, _ = matches(_album(artist=credit), {"artist_regex": ANGEL})
+        assert ok is True, credit
+
+
+def test_artist_regex_rejects_other_credits():
+    for credit in ("Ruby Lips McGhee", "Professor Von Spookenstein", ""):
+        ok, _ = matches(_album(artist=credit), {"artist_regex": ANGEL})
+        assert ok is False, credit
+
+
+def test_invalid_artist_regex_rejected(tmp_path):
+    path = _write(
+        tmp_path,
+        """
+labels:
+  - name: A
+    url: https://a.bandcamp.com/
+    match:
+      artist_regex: "([unclosed"
+""",
+    )
+    with pytest.raises(ConfigError, match="invalid artist_regex"):
+        load_config(path)
