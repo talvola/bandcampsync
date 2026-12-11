@@ -1850,3 +1850,12 @@ def test_state_round_trips_growth_fields(tmp_path):
     assert again.repairs == {7: "L"}
     assert 8 in again.grown and 9 in again.repair_held
     assert again.events[0]["item_id"] == 9
+
+
+def test_prefilter_artist_regex():
+    entry = DiscoEntry(item_id=1, item_type="a", title="X", artist="Label Compilation")
+    assert prefilter(entry, {"artist_regex": "(?i)^label compilation$"})[0] is True
+    assert prefilter(entry, {"artist_regex": "(?i)^various artists$"})[0] is False
+    # An unknown credit falls through to the full check, as for various_artists.
+    blank = DiscoEntry(item_id=1, item_type="a", title="X", artist="")
+    assert prefilter(blank, {"artist_regex": "(?i)^various artists$"})[0] is True

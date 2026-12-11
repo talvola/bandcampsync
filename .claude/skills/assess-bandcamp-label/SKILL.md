@@ -65,10 +65,10 @@ The output answers, in order:
 
 ## Step 2 — choose the rule
 
-Rules live in `labelconfig.py`, are **all ANDed**, there is no OR and no `artist_regex`.
-Only `various_artists` and `title_regex` **prefilter** (evaluated from the one cheap
-`band_details` call) — everything else costs a request per release per scan, fine under
-~150 releases.
+Rules live in `labelconfig.py` and are **all ANDed**; there is no OR between rules, so put
+alternatives inside one regex. Only `various_artists`, `title_regex` and `artist_regex`
+**prefilter** (evaluated from the one cheap `band_details` call) — everything else costs a
+request per release per scan, fine under ~150 releases.
 
 | situation | rule |
 |---|---|
@@ -76,6 +76,7 @@ Only `various_artists` and `title_regex` **prefilter** (evaluated from the one c
 | comps are a named series (`Group Exhibition`, a sampler line) | `title_regex: "(?i)group exhibition"` |
 | big multi-artist comps with real per-track artists | `min_track_artists: 5, min_tracks: 8` |
 | small comps/splits, 2-4 artists | `track_artists_vary: true` |
+| comps under a fixed set of credits (label name, `Label Compilation`, VA) with no per-track artists | `artist_regex: '(?i)^(label name\|various artists\|label compilation)$'` |
 | comps credited **both** ways, or label-credited so `distinct == 1` | `min_tracks: N`, N from the gap in the FREE listing |
 | every release is a comp, or nothing separates them | `{}` |
 
