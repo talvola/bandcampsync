@@ -28,6 +28,9 @@ class Ignores:
         # The line number at which to insert the next downloaded item id
         self.ign_insert_index = -1
         self.ids = set()
+        # The subset the user listed by hand, above the delimiter. Ids below it are
+        # finished downloads, which the growth check must still look at.
+        self.manual_ids = set()
         self.parse_ignores()
 
     def parse_ignores(self):
@@ -74,13 +77,14 @@ class Ignores:
 
         # We keep the original lines in self.ign_lines as base to add content,
         # but we process the parsed content into the lines variable.
-        lines = [
-            line.split("#")[0].strip() for line in self.ign_lines
-        ]  # Strip comments
-        lines = [line for line in lines if line]  # Remove empty lines
-        for line in lines:
+        for i, raw_line in enumerate(self.ign_lines):
+            line = raw_line.split("#")[0].strip()  # Strip comments
+            if not line:
+                continue
             try:
                 self.ids.add(int(line))
+                if i < self.ign_insert_index:
+                    self.manual_ids.add(int(line))
             except Exception as e:
                 raise ValueError(
                     f'Failed to cast item ID from {self.ign_file_path} "{line}" as an int: {e}'

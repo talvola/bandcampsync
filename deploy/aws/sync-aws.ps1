@@ -12,6 +12,7 @@
 #   3. start the instance, send deploy/aws/sync-remote.sh through SSM, wait, stop it
 #   4. pull s3://<bucket>/sync/out/: new files onto N: (never overwriting), then the ids
 #      the run added merged into the home ignore file
+#      and publish the run's growth check (bandcampsync/growth.py) to growth.status.json
 #   5. log to logs\sync.log in weekly-sync.ps1's words, tagged [aws]
 #
 # The cookies are deleted from S3 at the end of every run and from the instance before
@@ -206,6 +207,16 @@ function Publish-Run {
         }
     } else {
         Write-Log ("done in {0} min {1}: nothing new (no log written)" -f $mins, $where)
+    }
+
+    # Purchases that gained tracks since download, for the morning report. Never fails the
+    # run: the sync itself has already succeeded.
+    if (Test-Path -LiteralPath "$d\growth.json") {
+        $g = & $Uv run --directory $Repo python -m bandcampsync.growth publish "$d\growth.json" "$Root\growth.status.json" "$Root\growth-holds.json" 2>&1
+        if ($LASTEXITCODE -eq 0) { Write-Log ("      {0}" -f ($g | Select-String '^growth:').Line) }
+        else { Write-Log "WARN: growth check could not be published: $(($g | Out-String).Trim())" }
+    } else {
+        Write-Log "WARN: the run left no growth check; see $d\sync.log"
     }
     Set-Content -LiteralPath $StampFile -Value (Get-Date -Format 'o')
     return 0

@@ -106,6 +106,34 @@ def count_local_tracks(path):
     return count
 
 
+def _find_by_title_and_artist(item, local_media):
+    """Find an album by title, requiring the artist or the label directory to agree.
+
+    find_zip_item_by_title goes by title alone and takes whichever match its set yields
+    first, which changes from run to run: "Solarscapes / COLLECTION" was compared against
+    "BLEED You Fucking Skies - COLLECTION" on one run and its own folder on the next. That
+    is fine for "is it probably here?" but not for counting a directory's tracks.
+    """
+    norm = local_media._normalize_for_match
+    title = norm(f"{item.item_title}{item.folder_suffix}")
+    band = norm(item.band_name)
+    if not title or not band:
+        return None
+    matches = []
+    for name, path in local_media.item_paths.items():
+        artist, sep, album = name.partition(" - ")
+        if not sep or norm(album) != title:
+            continue
+        artist = norm(artist)
+        if artist == band:
+            matches.append((0, str(path), path))
+        elif norm(path.parent.name) == band:
+            matches.append((1, str(path), path))
+        elif artist and (f" {band} " in f" {artist} " or f" {artist} " in f" {band} "):
+            matches.append((2, str(path), path))
+    return min(matches)[2] if matches else None
+
+
 def resolve_local_path(item, local_media, dir_format):
     """Find the directory holding an item, by ID where possible and name otherwise.
 
@@ -126,13 +154,29 @@ def resolve_local_path(item, local_media, dir_format):
     expected_name = local_media.get_expected_name_for_zip(item)
     if expected_name in local_media.item_paths:
         return local_media.item_paths[expected_name], "name"
-    match = local_media.find_zip_item_by_title(item)
-    if match and match in local_media.item_paths:
-        return local_media.item_paths[match], "name"
+    match = _find_by_title_and_artist(item, local_media)
+    if match is not None:
+        return match, "name"
     return None, None
 
 
-def check_growth(results, local_media, dir_format):
+def growth_results(purchases, ignores):
+    """The purchases check_growth should look at, in its (item, status, path) shape.
+
+    Not classify_item's answer: with an ignore file in use, every finished download is
+    recorded there, so classify_item calls it "ignored" and the audit would skip exactly
+    the albums the sync fetched. Only hand-listed ids and patterns are left out here.
+    """
+    return [
+        (item, "downloaded", None)
+        for item in purchases
+        if not item.is_preorder
+        and item.item_id not in ignores.manual_ids
+        and not any(p in item.band_name.lower() for p in ignores.band_patterns)
+    ]
+
+
+def check_growth(results, local_media, dir_format, count=None):
     """Find downloaded albums holding fewer audio files than bandcamp reports tracks.
 
     These are albums a label keeps adding to after release - running yearly collections,
@@ -140,8 +184,12 @@ def check_growth(results, local_media, dir_format):
     only whether the directory exists and the item_id does not change when tracks are
     added.
 
+    count(path) returns a directory's number of audio files, or None when unknown; the
+    default reads the directory.
+
     Returns a list of dicts, most-underfilled first. Read-only.
     """
+    count = count or count_local_tracks
     grown = []
     unresolved = 0
     for item, status, _path in results:
@@ -154,7 +202,7 @@ def check_growth(results, local_media, dir_format):
         if path is None:
             unresolved += 1
             continue
-        local = count_local_tracks(path)
+        local = count(path)
         if local is None or local >= remote:
             continue
         grown.append(
@@ -328,7 +376,9 @@ def generate_report(
                 "--skip-item-index with a populated ignore file"
             )
         else:
-            grown, unresolved = check_growth(results, local_media, dir_format)
+            grown, unresolved = check_growth(
+                growth_results(bandcamp.purchases, ignores), local_media, dir_format
+            )
             print_growth_report(grown, unresolved)
 
     if csv_path:
