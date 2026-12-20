@@ -21,6 +21,9 @@ directory that would otherwise come out empty, so `any(iterdir())` answers as at
 Introduced 2026-12-06, after the home IP had been bot-checked on six mornings in seven
 and the label sweep had already moved to AWS.
 
+Each entry also carries its number of audio files, which nothing above needs: it is for the
+growth check (growth.py), since the skeleton has no tracks to count.
+
 Known difference: N: is case-insensitive and ext4 is not. Where a band directory exists
 on N: in a different case from Bandcamp's band name, the remote run may file a new album
 at the root instead of under it. Files never overwrite at home (see sync-aws.ps1).
@@ -32,6 +35,7 @@ import sys
 from pathlib import Path
 
 from .media import LocalMedia
+from .report import AUDIO_EXTENSIONS
 from .skeleton import stage_new_files
 
 MANIFEST_KIND = "collection"
@@ -41,8 +45,8 @@ PLACEHOLDER = ".bcs-skeleton"
 
 
 def _scan(path):
-    """(subdirectory names, id-file text or None, non-empty) for one directory."""
-    subdirs, id_text, nonempty = [], None, False
+    """(subdirectory names, id-file text or None, non-empty, audio files) for one directory."""
+    subdirs, id_text, nonempty, audio = [], None, False, 0
     try:
         with os.scandir(path) as it:
             for entry in it:
@@ -50,6 +54,8 @@ def _scan(path):
                 try:
                     if entry.is_dir():
                         subdirs.append(entry.name)
+                    elif os.path.splitext(entry.name)[1].lower() in AUDIO_EXTENSIONS:
+                        audio += 1
                     elif entry.name == ID_FILE and entry.is_file():
                         # Verbatim, so LocalMedia parses (or rejects) exactly what it
                         # would at home.
@@ -59,15 +65,17 @@ def _scan(path):
                     continue
     except OSError:
         pass
-    return subdirs, id_text, nonempty
+    return subdirs, id_text, nonempty, audio
 
 
-def _entry(id_text, nonempty):
+def _entry(id_text, nonempty, audio):
     entry = {}
     if id_text is not None:
         entry["id"] = id_text
     if nonempty:
         entry["nonempty"] = True
+    if audio:
+        entry["audio"] = audio
     return entry
 
 
@@ -78,16 +86,31 @@ def export_manifest(media_dir):
     with os.scandir(media_dir) as it:
         top = [e.name for e in it if e.is_dir()]
     for name in sorted(top):
-        subdirs, id_text, nonempty = _scan(media_dir / name)
-        entry = _entry(id_text, nonempty)
+        subdirs, id_text, nonempty, audio = _scan(media_dir / name)
+        entry = _entry(id_text, nonempty, audio)
         children = {}
         for sub in sorted(subdirs):
-            _, sub_id, sub_nonempty = _scan(media_dir / name / sub)
-            children[sub] = _entry(sub_id, sub_nonempty)
+            discs, sub_id, sub_nonempty, sub_audio = _scan(media_dir / name / sub)
+            # Multi-disc albums under a label; one level down, as count_local_tracks.
+            for disc in discs:
+                sub_audio += _scan(media_dir / name / sub / disc)[3]
+            children[sub] = _entry(sub_id, sub_nonempty, sub_audio)
         if children:
             entry["dirs"] = children
         dirs[name] = entry
     return {"kind": MANIFEST_KIND, "version": MANIFEST_VERSION, "dirs": dirs}
+
+
+def track_counts(manifest):
+    """{directory path under the media root: audio files in it and its subdirectories}."""
+    counts = {}
+    for name, entry in manifest["dirs"].items():
+        total = entry.get("audio", 0)
+        for sub, sub_entry in entry.get("dirs", {}).items():
+            counts[f"{name}/{sub}"] = sub_entry.get("audio", 0)
+            total += sub_entry.get("audio", 0)
+        counts[name] = total
+    return counts
 
 
 def _skeleton_files(manifest):

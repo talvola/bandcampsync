@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 
 
+import json
 import sys
 import argparse
 from pathlib import Path
 from bandcampsync.challenge import ClientChallenge, EXIT_BLOCKED
-from bandcampsync import version, logger, do_sync, generate_report
+from bandcampsync import collskeleton, version, logger, do_sync, generate_report
 
 
 log = logger.get_logger('run')
@@ -52,6 +53,12 @@ def main():
         help='Also list downloaded albums holding fewer audio files than bandcamp '
              'reports tracks, i.e. releases a label added to after they were synced '
              '(implies --report). Reports only; downloads nothing')
+    parser.add_argument('--growth-file', default='',
+        help='After the sync, write purchases holding fewer tracks than bandcamp lists '
+             'to this path as JSON')
+    parser.add_argument('--track-counts', default='',
+        help='Take local track counts for --growth-file from this collskeleton manifest '
+             'instead of the media directory')
     args = parser.parse_args()
     if args.version:
         print(f'BandcampSync version: {version}', file=sys.stdout)
@@ -111,6 +118,10 @@ def main():
         )
         log.info('Report complete')
         sys.exit(0)
+    track_counts = None
+    if args.track_counts:
+        with open(args.track_counts, encoding='utf-8') as f:
+            track_counts = collskeleton.track_counts(json.load(f))
     do_sync(
         cookies,
         dir_path,
@@ -125,6 +136,8 @@ def main():
         skip_item_index,
         sync_ignore_file,
         dir_format,
+        growth_file=args.growth_file or None,
+        track_counts=track_counts,
     )
     log.info(f'Done')
 

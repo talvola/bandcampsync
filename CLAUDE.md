@@ -152,6 +152,18 @@ yet; `bandcampfree --repair ITEM_ID` exists only for labels. Beware acting on a 
 hand-downloaded back catalogue has none), so matching falls back to the lenient name path and a
 re-fetch could write a duplicate instead of topping up.
 
+**The growth check runs nightly since 2026-12-20** (`growth.py`; AWS path only, the local
+fallback `weekly-sync.ps1` does not run it). The manifest carries each directory's audio-file
+count, the AWS run compares it with `num_streamable_tracks`, and home publishes
+`N:\bandcampsync\growth.status.json`, which the morning report lists under *Needs attention*
+until the album is re-fetched or held: `python -m bandcampsync.growth hold ITEM_ID --reason ...`
+(lasts until the track count changes). Report only. First run: 5 of 2,701.
+**`--check-growth` used to skip every album the sync itself had fetched**: those ids go in the
+ignore file, so `classify_item` calls them "ignored". `Ignores.manual_ids` (above the delimiter)
+is now the only part that excludes an album. **To re-fetch one, move its folder to
+`T:\_superseded\<date>\` AND delete its line from `.bandcamp-ignore`**; either alone is not enough.
+Blind spot: an album whose download held unlisted bonus tracks can grow by that many unnoticed.
+
 **The report is lenient, the sync is strict — `Missing: N` UNDERCOUNTS what a sync will fetch.**
 In zip mode `report.classify_item` accepts three ways of being "downloaded" (id file/ignore
 file, then `get_expected_name_for_zip` against `item_names`, then `find_zip_item_by_title`),

@@ -53,7 +53,7 @@ BCS=(uv run python bin/bandcampsync -c "$W/in/cookies.txt" -d "$W/media"
 if [ "$MODE" = report ]; then
     BCS+=(--report)
 else
-    BCS+=(-f flac -j 3)
+    BCS+=(-f flac -j 3 --growth-file "$W/out/growth.json" --track-counts "$W/in/manifest.json")
 fi
 # weekly-sync.ps1's TimeoutMinutes. stderr is the run log; stdout carries the report table.
 timeout 240m "${BCS[@]}" > "$W/out/sync.out" 2> "$W/out/sync.log"
