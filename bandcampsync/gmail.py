@@ -30,6 +30,10 @@ SEARCH_QUERY = 'from:noreply@bandcamp.com subject:"Your download from"'
 DOWNLOAD_URL_REGEX = re.compile(r"https://bandcamp\.com/download\?[^\s\"'<>]+")
 ITEM_ID_REGEX = re.compile(r"[?&]id=(\d+)")
 
+# Gmail's quota is per user per minute, so waiting just over a minute always clears it.
+QUOTA_WAIT = 65
+QUOTA_RETRIES = 3
+
 
 class GmailError(ValueError):
     pass
@@ -133,14 +137,55 @@ class GmailReader:
     def __init__(self, credentials):
         AuthorizedSession, _Request, _Credentials, _Flow = _require_google_libs()
         self.session = AuthorizedSession(credentials)
+        # Message id -> [(item_id, url)]. A mail never changes, so read each one once.
+        self._message_links = {}
 
     def _get(self, url, **params):
-        response = self.session.get(url, params=params, timeout=60)
+        for attempt in range(QUOTA_RETRIES + 1):
+            response = self.session.get(url, params=params, timeout=60)
+            if attempt == QUOTA_RETRIES or not self._over_quota(response):
+                break
+            log.warning(
+                f"Gmail per-minute quota reached, waiting {QUOTA_WAIT}s "
+                f"(attempt {attempt + 1}/{QUOTA_RETRIES})"
+            )
+            time.sleep(QUOTA_WAIT)
         if response.status_code != 200:
             raise GmailError(
                 f"Gmail API request failed ({response.status_code}): {response.text[:300]}"
             )
         return response.json()
+
+    @staticmethod
+    def _over_quota(response):
+        """True for a short-term limit, which Gmail reports as a 403 or a 429.
+
+        A daily quota also says "Quota exceeded", but waiting a minute cannot clear it,
+        and other 403s (a missing scope, say) are permanent. Neither is retried.
+        """
+        text = response.text
+        if "per day" in text or "dailyLimitExceeded" in text:
+            return False
+        if response.status_code == 429:
+            return True
+        return response.status_code == 403 and (
+            "per minute" in text or "userRateLimitExceeded" in text
+        )
+
+    def _links_in_message(self, message_id):
+        """Return ([(item_id, url)], fetched) for one mail, reading it at most once."""
+        if message_id in self._message_links:
+            return self._message_links[message_id], False
+        message = self._get(f"{API_BASE}/messages/{message_id}", format="full")
+        found = []
+        text = _collect_text(message.get("payload") or {})
+        for url in DOWNLOAD_URL_REGEX.findall(text):
+            url = url.replace("&amp;", "&")
+            match = ITEM_ID_REGEX.search(url)
+            if match:
+                found.append((int(match.group(1)), url))
+        self._message_links[message_id] = found
+        return found, True
 
     def find_download_links(self, newer_than="1d", max_messages=100, want_item_id=None):
         """Return {item_id: download_url} from recent bandcamp download mails.
@@ -151,21 +196,20 @@ class GmailReader:
         reading every recent download mail. Without it, a batch run costs roughly
         max_messages API calls per album and can miss a link that has fallen outside the
         newest max_messages.
+
+        The first check for an album usually runs before its mail has arrived, so it finds
+        no match and walks the whole list. Bodies are therefore cached: re-reading every
+        recent mail for every album exhausted the per-minute quota 16 albums into a
+        90-album run (2026-12-28), and the other 74 then failed within a minute.
         """
         query = f"{SEARCH_QUERY} newer_than:{newer_than}"
         listing = self._get(f"{API_BASE}/messages", q=query, maxResults=max_messages)
         links = {}
         scanned = 0
         for stub in listing.get("messages") or []:
-            message = self._get(f"{API_BASE}/messages/{stub['id']}", format="full")
-            scanned += 1
-            text = _collect_text(message.get("payload") or {})
-            for url in DOWNLOAD_URL_REGEX.findall(text):
-                url = url.replace("&amp;", "&")
-                match = ITEM_ID_REGEX.search(url)
-                if not match:
-                    continue
-                item_id = int(match.group(1))
+            found, fetched = self._links_in_message(stub["id"])
+            scanned += fetched
+            for item_id, url in found:
                 # Keep the first seen; Gmail returns newest first.
                 links.setdefault(item_id, url)
             if want_item_id is not None and want_item_id in links:
