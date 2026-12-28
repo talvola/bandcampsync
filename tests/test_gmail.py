@@ -104,7 +104,15 @@ def _reader_with(session):
     return reader
 
 
-QUOTA_403 = _Response(403, "Quota exceeded for quota metric 'Total Query Cost'")
+QUOTA_403 = _Response(
+    403,
+    "Quota exceeded for quota metric 'Total Query Cost' and limit "
+    "'Units per minute per user' of service 'gmail.googleapis.com'",
+)
+DAILY_403 = _Response(
+    403, "Quota exceeded for quota metric 'Queries' and limit 'Queries per day'"
+)
+SCOPE_403 = _Response(403, "insufficient authentication scopes")
 
 
 @pytest.mark.parametrize("limited", [QUOTA_403, _Response(429)])
@@ -123,9 +131,10 @@ def test_quota_retries_are_bounded(mocker):
     assert session.calls == gmail.QUOTA_RETRIES + 1
 
 
-def test_other_403_fails_immediately(mocker):
+@pytest.mark.parametrize("permanent", [DAILY_403, SCOPE_403])
+def test_403_that_waiting_cannot_clear_fails_immediately(mocker, permanent):
     sleep = mocker.patch("bandcampsync.gmail.time.sleep")
-    session = _Session(_Response(403, "insufficient authentication scopes"))
+    session = _Session(permanent)
     with pytest.raises(GmailError):
         GmailReader._get(_reader_with(session), "u")
     sleep.assert_not_called()

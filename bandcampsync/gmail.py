@@ -158,14 +158,18 @@ class GmailReader:
 
     @staticmethod
     def _over_quota(response):
-        """Gmail reports the per-minute limit as a 403 as well as a 429.
+        """True for a short-term limit, which Gmail reports as a 403 or a 429.
 
-        Other 403s (a missing scope, say) are permanent and must not be retried.
+        A daily quota also says "Quota exceeded", but waiting a minute cannot clear it,
+        and other 403s (a missing scope, say) are permanent. Neither is retried.
         """
+        text = response.text
+        if "per day" in text or "dailyLimitExceeded" in text:
+            return False
         if response.status_code == 429:
             return True
         return response.status_code == 403 and (
-            "Quota exceeded" in response.text or "ateLimitExceeded" in response.text
+            "per minute" in text or "userRateLimitExceeded" in text
         )
 
     def _links_in_message(self, message_id):
