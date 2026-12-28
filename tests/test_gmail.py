@@ -2,7 +2,10 @@
 
 import base64
 
-from bandcampsync.gmail import GmailReader, _collect_text, _decode_part
+import pytest
+
+from bandcampsync import gmail
+from bandcampsync.gmail import GmailError, GmailReader, _collect_text, _decode_part
 
 
 def _b64(text):
@@ -23,6 +26,7 @@ class _FakeReader(GmailReader):
 
     def __init__(self, item_ids):
         self._ids = list(item_ids)
+        self._message_links = {}
         self.fetched = 0
 
     def _get(self, url, **params):
@@ -60,6 +64,71 @@ def test_keeps_newest_when_item_repeats():
     reader = _FakeReader([42, 42])
     assert 42 in reader.find_download_links(want_item_id=42)
     assert reader.fetched == 1
+
+
+def test_each_mail_is_read_once_across_checks():
+    """A batch polls once per album; re-reading every mail each time exhausts the quota."""
+    reader = _FakeReader([3, 2, 1])
+    reader.find_download_links(want_item_id=99)
+    assert reader.fetched == 3
+    reader._ids.insert(0, 99)
+    links = reader.find_download_links(want_item_id=99)
+    assert 99 in links
+    assert reader.fetched == 4
+    assert set(reader.find_download_links()) == {99, 3, 2, 1}
+    assert reader.fetched == 4
+
+
+class _Response:
+    def __init__(self, status_code, text=""):
+        self.status_code = status_code
+        self.text = text
+
+    def json(self):
+        return {"ok": True}
+
+
+class _Session:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, **kwargs):
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+def _reader_with(session):
+    reader = _FakeReader([])
+    reader.session = session
+    return reader
+
+
+QUOTA_403 = _Response(403, "Quota exceeded for quota metric 'Total Query Cost'")
+
+
+@pytest.mark.parametrize("limited", [QUOTA_403, _Response(429)])
+def test_waits_out_the_per_minute_quota(mocker, limited):
+    sleep = mocker.patch("bandcampsync.gmail.time.sleep")
+    session = _Session(limited, _Response(200))
+    assert GmailReader._get(_reader_with(session), "u") == {"ok": True}
+    sleep.assert_called_once_with(gmail.QUOTA_WAIT)
+
+
+def test_quota_retries_are_bounded(mocker):
+    mocker.patch("bandcampsync.gmail.time.sleep")
+    session = _Session(*[QUOTA_403] * 10)
+    with pytest.raises(GmailError, match="403"):
+        GmailReader._get(_reader_with(session), "u")
+    assert session.calls == gmail.QUOTA_RETRIES + 1
+
+
+def test_other_403_fails_immediately(mocker):
+    sleep = mocker.patch("bandcampsync.gmail.time.sleep")
+    session = _Session(_Response(403, "insufficient authentication scopes"))
+    with pytest.raises(GmailError):
+        GmailReader._get(_reader_with(session), "u")
+    sleep.assert_not_called()
 
 
 def test_collect_text_walks_nested_parts():
