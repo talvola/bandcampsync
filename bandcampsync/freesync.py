@@ -563,6 +563,13 @@ def resolve_cutoff(spec, state, index, full_scan):
     seen = state.label(spec.name).get("newest_release_seen")
     if seen:
         cutoff = datetime.fromtimestamp(seen, tz=timezone.utc)
+        if cutoff > datetime.now(timezone.utc):
+            # Recorded before scan_label stopped counting pre-orders. Everything released
+            # since then was skipped unexamined, so only a full pass can be trusted.
+            return None, (
+                f"recorded cutoff {cutoff:%Y-%m-%d} is in the future (a pre-order), "
+                f"examining everything"
+            )
         return cutoff, f"newest release already examined: {cutoff:%Y-%m-%d}"
     mtime = index.newest_mtime()
     if mtime:
@@ -752,11 +759,21 @@ def scan_label(api, spec, state, media_dir, full_scan=False):
         state.label(spec.name)["first_scan_done"] = True
         # Record how far we got, so the next run only examines newer releases. Only on a
         # clean scan: recording it after failures would skip whatever was missed.
+        # Pre-orders do not count: one dated months ahead would hide every release that
+        # comes out before it (50 of 466 labels were stuck this way on 2026-12-31).
+        now = datetime.now(timezone.utc)
         newest = max(
-            (e.release_date for e in discography if e.release_date), default=None
+            (
+                e.release_date
+                for e in discography
+                if e.release_date and e.release_date <= now
+            ),
+            default=None,
         )
         if newest:
             state.label(spec.name)["newest_release_seen"] = int(newest.timestamp())
+        else:
+            state.label(spec.name).pop("newest_release_seen", None)
     meta = {
         "cutoff_reason": why,
         "total": len(discography),

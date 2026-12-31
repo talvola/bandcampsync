@@ -1,5 +1,5 @@
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from bandcampsync.labels import DiscoEntry, FreeAlbum
 from bandcampsync.labelconfig import LabelSpec, prefilter
@@ -160,6 +160,66 @@ def test_no_local_files_means_no_cutoff(tmp_path):
     state.label("L")["first_scan_done"] = True
     cutoff, _ = resolve_cutoff(_spec(), state, _Index(None), False)
     assert cutoff is None
+
+
+def test_future_recorded_cutoff_is_not_trusted(tmp_path):
+    """State written before the pre-order fix: heal by examining everything once."""
+    state = FreeState(tmp_path / "s.json")
+    state.label("L")["first_scan_done"] = True
+    state.label("L")["newest_release_seen"] = int(time.time()) + 40 * 86400
+    cutoff, why = resolve_cutoff(_spec(), state, _Index(None), False)
+    assert cutoff is None
+    assert "in the future" in why
+
+
+def test_preorder_does_not_hide_releases_that_come_out_before_it(tmp_path, monkeypatch):
+    """Real A La Carte Records case: a pre-order dated 2027-02-05 set the cutoff, so the
+    free sampler released on 2026-11-06 was skipped as already examined."""
+    from bandcampsync import freesync
+
+    now = datetime.now(timezone.utc)
+    old = DiscoEntry(
+        item_id=1, item_type="a", title="Old", release_date=now - timedelta(days=30)
+    )
+    sampler = DiscoEntry(
+        item_id=2, item_type="a", title="Sampler", release_date=now - timedelta(days=1)
+    )
+    preorder = DiscoEntry(
+        item_id=3,
+        item_type="a",
+        title="Preorder",
+        release_date=now + timedelta(days=60),
+    )
+    disco = [preorder, old]
+    monkeypatch.setattr(freesync, "list_discography", lambda api, band_id: disco)
+    monkeypatch.setattr(
+        freesync,
+        "album_from_details",
+        lambda details, label_name="": _album(item_id=details["id"], title="T"),
+    )
+
+    class _API:
+        def tralbum_details(self, band_id, item_id, item_type):
+            return {"id": item_id}
+
+    state = FreeState(tmp_path / "s.json")
+    spec = _spec(band_id=1)
+    freesync.scan_label(_API(), spec, state, tmp_path)
+    assert state.label("L")["newest_release_seen"] == int(old.release_date.timestamp())
+
+    disco.insert(1, sampler)
+    results, _index, _meta = freesync.scan_label(_API(), spec, state, tmp_path)
+    assert 2 in {album.item_id for album, _status, _detail in results}
+
+
+def test_only_preorders_records_no_cutoff(tmp_path, monkeypatch):
+    from bandcampsync import freesync
+
+    monkeypatch.setattr(freesync, "list_discography", lambda api, band_id: [])
+    state = FreeState(tmp_path / "s.json")
+    state.label("L")["newest_release_seen"] = int(time.time()) + 40 * 86400
+    freesync.scan_label(object(), _spec(band_id=1), state, tmp_path)
+    assert "newest_release_seen" not in state.label("L")
 
 
 # --- classification cache ---
