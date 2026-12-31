@@ -122,7 +122,10 @@ function Import-Results {
     if ($changes) { $files = @($changes.files); $deleted = @($changes.deleted) }
 
     if ($files.Count -gt 0) {
-        $null = Invoke-Aws s3 sync --quiet "s3://$Bucket/out/media/" $MediaDir
+        # cp, not sync: sync lists the whole destination first, i.e. every file on the
+        # media share. That took ~40 min a run, and exited 2 on 2026-12-31 after every
+        # file had landed, so the renumbered tracks were never removed.
+        $null = Invoke-Aws s3 cp --recursive --only-show-errors "s3://$Bucket/out/media/" $MediaDir
         $missing = @($files | Where-Object {
             -not (Test-Path -LiteralPath (Join-Path $MediaDir ($_ -replace '/', '\')))
         })
