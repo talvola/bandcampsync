@@ -222,6 +222,54 @@ def test_only_preorders_records_no_cutoff(tmp_path, monkeypatch):
     assert "newest_release_seen" not in state.label("L")
 
 
+def _scan_behind_cutoff(tmp_path, monkeypatch, state, **spec_kwargs):
+    """Scan a label whose only release is dated before the cutoff; return ids examined."""
+    from bandcampsync import freesync
+
+    now = datetime.now(timezone.utc)
+    state.label("L")["first_scan_done"] = True
+    state.label("L")["newest_release_seen"] = int((now - timedelta(days=5)).timestamp())
+    entry = DiscoEntry(
+        item_id=2, item_type="a", title="Comp", release_date=now - timedelta(days=60)
+    )
+    monkeypatch.setattr(freesync, "list_discography", lambda api, band_id: [entry])
+    monkeypatch.setattr(
+        freesync,
+        "album_from_details",
+        lambda details, label_name="": _album(item_id=details["id"]),
+    )
+    fetched = []
+
+    class _API:
+        def tralbum_details(self, band_id, item_id, item_type):
+            fetched.append(item_id)
+            return {"id": item_id}
+
+    freesync.scan_label(_API(), _spec(band_id=1, **spec_kwargs), state, tmp_path)
+    return fetched
+
+
+def test_late_post_with_old_date_is_examined_once(tmp_path, monkeypatch):
+    """A release posted after the scan but dated before the cutoff must not be missed."""
+    state = FreeState(tmp_path / "s.json")
+    assert _scan_behind_cutoff(tmp_path, monkeypatch, state) == [2]
+    assert 2 in state.pending
+    state.pending.clear()
+    assert _scan_behind_cutoff(tmp_path, monkeypatch, state) == []
+
+
+def test_retired_release_behind_cutoff_is_not_examined(tmp_path, monkeypatch):
+    state = FreeState(tmp_path / "s.json")
+    state.skipped[2] = "already owned"
+    assert _scan_behind_cutoff(tmp_path, monkeypatch, state) == []
+
+
+def test_configured_since_still_hides_unexamined_releases(tmp_path, monkeypatch):
+    state = FreeState(tmp_path / "s.json")
+    since = datetime.now(timezone.utc) - timedelta(days=10)
+    assert _scan_behind_cutoff(tmp_path, monkeypatch, state, since=since) == []
+
+
 # --- classification cache ---
 
 

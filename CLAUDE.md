@@ -279,6 +279,11 @@ uv run python bin/bandcampfree --gmail-auth                          # one-time
 - **Scan cutoff is the newest release date already examined**, stored in state — never file
   mtime, which updates on download and would hide older un-fetched releases. Wanted-but-not-
   downloaded albums are kept in `state.pending` and reconsidered regardless of cutoff.
+  **The cutoff alone does not skip a release; it must also have been examined** (its id in
+  `state.items`) **or retired** (`state.skipped`). Labels post late under older dates, and
+  until 2026-12-31 a pre-order pushed the cutoff months ahead: 50 of 466 labels were stuck
+  and 9 free comps were missed. Pre-orders no longer count towards it. For a missed release on a
+  configured label, check `state.items` first: absent means never examined, not rejected.
 - **Label directory names must be derived by `media.clean_label_dir_name` on BOTH sides** —
   `freesync.LabelIndex.__init__` and `freedownload._target_path`. It is narrower than
   `clean_path_component` (which `LocalMedia` shares — do not widen that one). Diverging made

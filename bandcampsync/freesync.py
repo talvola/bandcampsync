@@ -627,18 +627,18 @@ def scan_label(api, spec, state, media_dir, full_scan=False):
     log.info(f'"{spec.name}" discography: {len(discography)} items')
 
     considered = []
-    skipped_cutoff = skipped_prefilter = 0
+    skipped_cutoff = skipped_prefilter = late = 0
     for entry in discography:
         if entry.item_id is None:
             continue
         # Pending albums are always reconsidered, however old, until downloaded.
         is_pending = entry.item_id in state.pending
-        if (
-            cutoff
-            and entry.release_date
-            and entry.release_date < cutoff
-            and not is_pending
-        ):
+        behind = cutoff and entry.release_date and entry.release_date < cutoff
+        # A date alone does not prove a release was examined: labels post things late
+        # under an older date. Once examined it is in state.items, so this costs one
+        # request per late release, ever. A configured since: is a deliberate limit.
+        examined = entry.item_id in state.items or entry.item_id in state.skipped
+        if behind and not is_pending and (examined or spec.since):
             skipped_cutoff += 1
             continue
         # Reject on the cheap metadata before spending a per-album request.
@@ -646,10 +646,13 @@ def scan_label(api, spec, state, media_dir, full_scan=False):
         if not keep:
             skipped_prefilter += 1
             continue
+        if behind and not is_pending:
+            late += 1
         considered.append(entry)
     log.info(
         f'"{spec.name}": {len(considered)} of {len(discography)} items to fetch '
-        f"({skipped_cutoff} before cutoff, {skipped_prefilter} rejected by prefilter)"
+        f"({skipped_cutoff} before cutoff, {skipped_prefilter} rejected by prefilter, "
+        f"{late} behind the cutoff but never examined)"
     )
 
     results = []
